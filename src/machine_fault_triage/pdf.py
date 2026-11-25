@@ -13,8 +13,11 @@ EXTRACTION_VERSION = 1
 """Raised whenever ``load_pdf`` starts to return different text for the same file."""
 
 
-def load_pdf(path: Path, *, document_id: str, title: str) -> Document:
+def load_pdf(source: Path | bytes, *, document_id: str, title: str) -> Document:
     """Read the text layer of a PDF, one ``Page`` per PDF page that has text.
+
+    ``source`` is the path of the file or its content, for a file that was
+    downloaded and never written to disk.
 
     Page numbers are positions in the file, starting at 1. They can differ
     from the numbers printed on the pages, for example after a cover sheet.
@@ -26,10 +29,11 @@ def load_pdf(path: Path, *, document_id: str, title: str) -> Document:
         DocumentLoadError: If the file cannot be read as a PDF, or if no page
             has a text layer, as in a scanned manual.
     """
+    name = source if isinstance(source, Path) else f"document {document_id!r}"
     try:
-        pdf = pypdfium2.PdfDocument(path)
+        pdf = pypdfium2.PdfDocument(source)
     except (OSError, pypdfium2.PdfiumError) as error:
-        message = f"{path} cannot be read as a PDF: {error}"
+        message = f"{name} cannot be read as a PDF: {error}"
         raise DocumentLoadError(message) from error
     try:
         texts = [_page_text(pdf, index) for index in range(len(pdf))]
@@ -37,7 +41,7 @@ def load_pdf(path: Path, *, document_id: str, title: str) -> Document:
         pdf.close()
     pages = tuple(Page(number=number, text=text) for number, text in enumerate(texts, 1) if text)
     if not pages:
-        message = f"{path} has no text layer; scanned documents need character recognition first"
+        message = f"{name} has no text layer; scanned documents need character recognition first"
         raise DocumentLoadError(message)
     return Document(id=document_id, title=title, pages=pages)
 
