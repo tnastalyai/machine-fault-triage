@@ -17,6 +17,14 @@ class TriageStatus(StrEnum):
     FAILED = "failed"
 
 
+class FailureKind(StrEnum):
+    """Why a triage run ended without an answer, for code that reacts to it."""
+
+    REFUSED = "refused"
+    TRUNCATED = "truncated"
+    INVALID_ANSWER = "invalid_answer"
+
+
 class EvidenceLevel(StrEnum):
     """Strongest kind of evidence the result rests on."""
 
@@ -128,14 +136,18 @@ def total_usage(usages: Iterable[Usage | None]) -> Usage | None:
     )
 
 
+_WITHOUT_ANSWER = frozenset({TriageStatus.REFUSED, TriageStatus.FAILED})
+
+
 class TriageResult(_Model):
     """Structured hint for the technician produced by one triage run.
 
     ``usage`` holds the tokens of the model call, when the model reports
     them, also for a call that was refused or cut off. ``embedding_tokens``
     holds the tokens that page selection spent on embeddings for this run.
-    ``failure`` says why the model answer was rejected, when the run failed
-    because the answer did not match the schema. Treat it as untrusted text. ``attempts`` counts the
+    ``failure_kind`` says why a refused or failed run has no answer, and
+    ``failure`` adds which fields broke the schema, when the answer did not
+    match it. Treat ``failure`` as untrusted text. ``attempts`` counts the
     model calls of the run; it is above one when an answer was asked for again.
     ``photo_readings`` holds what the photo reader saw on each photo of the
     report, in order, so that a person can compare it with the photo; it is
@@ -157,6 +169,7 @@ class TriageResult(_Model):
     usage: Usage | None = None
     embedding_tokens: int = Field(default=0, ge=0)
     failure: str | None = None
+    failure_kind: FailureKind | None = None
     attempts: int = Field(default=1, ge=1)
     photo_readings: tuple[str, ...] = ()
     photo_usage: Usage | None = None
@@ -168,6 +181,9 @@ class TriageResult(_Model):
             raise ValueError(message)
         if self.status is not TriageStatus.OK and self.causes:
             message = "only an ok result may contain causes"
+            raise ValueError(message)
+        if self.failure_kind is not None and self.status not in _WITHOUT_ANSWER:
+            message = "only a refused or failed result may have a failure kind"
             raise ValueError(message)
         if self.evidence_level is EvidenceLevel.NONE and self.causes:
             message = "a result with causes must state its evidence level"

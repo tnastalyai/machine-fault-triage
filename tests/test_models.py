@@ -8,6 +8,7 @@ from machine_fault_triage import (
     Confidence,
     DocumentCitation,
     EvidenceLevel,
+    FailureKind,
     HistoryCitation,
     HistoryScope,
     TriageResult,
@@ -103,6 +104,29 @@ def test_result_without_ok_status_carries_no_causes(status: TriageStatus) -> Non
             language="en",
             causes=(grounded_cause(),),
         )
+
+
+@pytest.mark.parametrize("status", [TriageStatus.OK, TriageStatus.NOT_ENOUGH_DATA])
+def test_only_a_result_without_an_answer_has_a_failure_kind(status: TriageStatus) -> None:
+    causes = (grounded_cause(),) if status is TriageStatus.OK else ()
+
+    with pytest.raises(ValidationError, match="only a refused or failed result"):
+        TriageResult(
+            status=status,
+            summary="Flow sensor.",
+            evidence_level=EvidenceLevel.MANUAL if causes else EvidenceLevel.NONE,
+            language="en",
+            causes=causes,
+            failure_kind=FailureKind.TRUNCATED,
+        )
+
+
+def test_stored_failed_result_without_a_failure_kind_still_loads() -> None:
+    stored = (
+        '{"status": "failed", "summary": "Cut off.", "evidence_level": "none", "language": "en"}'
+    )
+
+    assert TriageResult.model_validate_json(stored).failure_kind is None
 
 
 def test_result_with_causes_states_its_evidence_level() -> None:
