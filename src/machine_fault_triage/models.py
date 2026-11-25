@@ -136,6 +136,9 @@ def total_usage(usages: Iterable[Usage | None]) -> Usage | None:
     )
 
 
+RESULT_SCHEMA_VERSION = 1
+"""Raised whenever a change to ``TriageResult`` could break code that reads stored results."""
+
 _WITHOUT_ANSWER = frozenset({TriageStatus.REFUSED, TriageStatus.FAILED})
 
 
@@ -149,11 +152,14 @@ class TriageResult(_Model):
     ``failure`` adds which fields broke the schema, when the answer did not
     match it. Treat ``failure`` as untrusted text. ``attempts`` counts the
     model calls of the run; it is above one when an answer was asked for again.
+    ``schema_version`` names the version of this shape that the result was
+    built with; ``machine_fault_triage.schema.result_schema`` describes it.
     ``photo_readings`` holds what the photo reader saw on each photo of the
     report, in order, so that a person can compare it with the photo; it is
     untrusted text too. ``photo_usage`` holds the tokens that reading spent.
     """
 
+    schema_version: int = Field(default=RESULT_SCHEMA_VERSION, ge=1)
     status: TriageStatus
     summary: str
     evidence_level: EvidenceLevel

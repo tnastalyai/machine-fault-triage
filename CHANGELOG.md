@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- A versioned result schema: `TriageResult.schema_version`, `machine_fault_triage.schema.result_schema`, the `machine-fault-triage schema` command and the committed `schemas/triage-result.v1.json`, so that applications in other languages can generate types for stored results. The README states which citations are kept, dropped or unverified.
 - `TriageResult.failure_kind` (`FailureKind`: `refused`, `truncated`, `invalid_answer`) says why a run has no answer, so code can react without reading `failure`. Results stored before it load with `None`.
 - `ReportTooLargeError`, `EvidenceTooLargeError` and `PhotosRejectedError`, subclasses of `InvalidRequestError`, tell apart the refusals a caller may want to handle: a report or evidence over its limit, and photos that cannot be read. The error classes are exported from the package.
 - `load_pdf` takes the content of a PDF as `bytes` as well as a path, so a downloaded file can be read without writing it to disk. Errors then name the document id.

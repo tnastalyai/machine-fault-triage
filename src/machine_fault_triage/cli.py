@@ -1,4 +1,4 @@
-"""Command line interface: ``machine-fault-triage eval run`` and ``eval compare``."""
+"""Command line interface: ``eval run``, ``eval compare``, ``library sync`` and ``schema``."""
 
 import argparse
 import importlib
@@ -17,6 +17,7 @@ from machine_fault_triage.evals.report import Pricing, RunReport, render_summary
 from machine_fault_triage.evals.runner import run_eval
 from machine_fault_triage.ports import TextSplitter
 from machine_fault_triage.prompts import CURRENT_PROMPT_VERSION
+from machine_fault_triage.schema import result_schema_json
 from machine_fault_triage.selection import HybridPageSelector, KeywordPageSelector
 
 if TYPE_CHECKING:
@@ -54,6 +55,9 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="also delete the stored vectors of pages that no manual holds any more",
     )
+    groups.add_parser(
+        "schema", help="print the JSON Schema of a serialized triage result"
+    ).set_defaults(command="schema")
     evaluation = groups.add_parser("eval", help="measure a model on a dataset")
     commands = evaluation.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run a dataset against a model and write a report")
@@ -312,4 +316,8 @@ def _read_report(path: Path) -> RunReport:
         raise InvalidRequestError(message) from error
 
 
-_COMMANDS = {"run": _run, "compare": _compare, "sync": _sync}
+def _schema(_: argparse.Namespace) -> str:
+    return result_schema_json()
+
+
+_COMMANDS = {"run": _run, "compare": _compare, "sync": _sync, "schema": _schema}
