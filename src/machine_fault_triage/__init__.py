@@ -19,6 +19,7 @@ from machine_fault_triage.models import (
 )
 from machine_fault_triage.pipeline import run_triage
 from machine_fault_triage.ports import (
+    CandidateRanker,
     DocumentProvider,
     Embedder,
     Generation,
@@ -31,15 +32,20 @@ from machine_fault_triage.ports import (
     PageSelector,
     PhotoReader,
     PhotoReadings,
+    Ranking,
+    Reranker,
+    Reranking,
     Selection,
     StructuredModel,
     TextSplitter,
     UntrustedBlock,
 )
+from machine_fault_triage.reranking import ModelReranker, RerankingPageSelector
 from machine_fault_triage.selection import HybridPageSelector, KeywordPageSelector
 
 __all__ = [
     "CachedEmbedder",
+    "CandidateRanker",
     "Cause",
     "Citation",
     "Confidence",
@@ -59,6 +65,7 @@ __all__ = [
     "HybridPageSelector",
     "InvalidRequestError",
     "KeywordPageSelector",
+    "ModelReranker",
     "OcrEngine",
     "Page",
     "PageImage",
@@ -68,6 +75,10 @@ __all__ = [
     "Photo",
     "PhotoReader",
     "PhotoReadings",
+    "Ranking",
+    "Reranker",
+    "Reranking",
+    "RerankingPageSelector",
     "Selection",
     "ServiceRecord",
     "StructuredModel",

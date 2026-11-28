@@ -96,8 +96,8 @@ def run_triage(  # noqa: PLR0913
 
     The result carries the tokens the run spent, so that the caller can log
     them per tenant and device: those of the model call in ``usage``, those
-    of page selection in ``embedding_tokens`` and those of reading the photos
-    in ``photo_usage``.
+    of page selection in ``embedding_tokens``, those of a reranking model in
+    ``rerank_usage`` and those of reading the photos in ``photo_usage``.
 
     ``evidence_limit`` caps the characters of evidence sent in one call, so
     that a request too large for the model is refused before it is paid for.
@@ -140,9 +140,11 @@ def run_triage(  # noqa: PLR0913
     _check_unique("service record", [record.id for record in records])
     readings = _read_photos(report, photo_reader)
     embedding_tokens = 0
+    rerank_usage = None
     if pages is not None:
         selection = pages.select(_with_readings(report, readings.texts), device_documents)
         device_documents, embedding_tokens = selection.documents, selection.embedding_tokens
+        rerank_usage = selection.rerank_usage
     request = evidence_request(
         prompt,
         report,
@@ -159,6 +161,7 @@ def run_triage(  # noqa: PLR0913
         "attempts": len(usages),
         "photo_readings": tuple(readings.texts),
         "photo_usage": readings.usage,
+        "rerank_usage": rerank_usage,
     }
     if generation.output is None:
         status, summary = _STATUS_WITHOUT_OUTPUT[generation.status]

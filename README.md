@@ -136,7 +136,7 @@ print(result.embedding_tokens, result.photo_usage)
 0 None
 ```
 
-`usage` is `None` when the model adapter reports no tokens, as `FakeModel` does here. It is set for refused and truncated calls too, which are billed, and totals every attempt when an answer was asked for again (`result.attempts`). `cached_input_tokens` is the part of the input that the provider read from its prompt cache. `embedding_tokens` counts the fault report and the pages embedded for the first time; pages in the vector cache cost nothing. `photo_usage` holds the tokens of reading the photos of the report, kept apart because the reader can be another model at another price.
+`usage` is `None` when the model adapter reports no tokens, as `FakeModel` does here. It is set for refused and truncated calls too, which are billed, and totals every attempt when an answer was asked for again (`result.attempts`). `cached_input_tokens` is the part of the input that the provider read from its prompt cache. `embedding_tokens` counts the fault report and the pages embedded for the first time; pages in the vector cache cost nothing. `photo_usage` holds the tokens of reading the photos of the report, kept apart because the reader can be another model at another price; `rerank_usage` does the same for a model that reordered the candidate pages.
 
 ## Evaluation
 
@@ -150,7 +150,7 @@ uv run machine-fault-triage eval run --dataset datasets/seed \
 uv run machine-fault-triage eval compare runs/baseline.json runs/sonnet.json
 ```
 
-`--model` takes any `module:callable` that returns a `StructuredModel`; the `anthropic` and `openai` extras ship adapters that read credentials from the environment and call paid APIs. `--pages N` sends only the best-matching pages, by wording or, with `--embedder`, also by meaning; `--prompt N` runs an older prompt; `--price`, `--cached-price` and `--embedding-price` add cost to the report. [`datasets/seed`](datasets/seed) holds two fictional devices and thirty-three cases, three of them prompt-injection attempts: a first signal, too small to rank models that are close.
+`--model` takes any `module:callable` that returns a `StructuredModel`; the `anthropic` and `openai` extras ship adapters that read credentials from the environment and call paid APIs. `--pages N` sends only the best-matching pages, by wording or, with `--embedder`, also by meaning; `--reranker MODULE:CALLABLE` reorders `--candidates N` pages of that selection with a model and keeps the best; `--prompt N` runs an older prompt; `--price`, `--cached-price` and `--embedding-price` add cost to the report. [`datasets/seed`](datasets/seed) holds two fictional devices and thirty-three cases, three of them prompt-injection attempts: a first signal, too small to rank models that are close.
 
 ## Limitations
 
@@ -161,8 +161,8 @@ uv run machine-fault-triage eval compare runs/baseline.json runs/sonnet.json
 - Checks, fixes and parts are free text. Only their numbers are compared with the evidence.
 - Quotes must be literal; a two-word table cell does not verify, nor does a sentence the model repaired after recognition had mixed its lines with another column's.
 - Top-cause accuracy is a keyword match, a proxy that a judging model will later complement.
-- `KeywordPageSelector` is lexical: a report in another language than the manual, or in other words, can miss the right page. `HybridPageSelector` also matches by meaning, at the price of an embedding call per report, and still misses pages. Selected pages are not reranked.
-- An evaluation run ranks the pages a second time for the retrieval metrics; the embedding tokens of that second pass are not counted. The first triage after a new manual pays for embedding its pages, because `library sync` does not embed.
+- `KeywordPageSelector` is lexical: a report in another language than the manual, or in other words, can miss the right page. `HybridPageSelector` also matches by meaning, at the price of an embedding call per report, and still misses pages. `RerankingPageSelector` reorders the candidates of either with a model, which costs one call per report of roughly the size of the candidates and some seconds of latency; it can only reorder, so a page the first selection missed stays missed. `ModelReranker` reads the first 2,000 characters of each page (`passage_limit`), so a match further down a long page is not seen. It has been tried on one real manual only, on page selection alone, not on the answers given from the pages it kept.
+- An evaluation run ranks the pages a second time for the retrieval metrics; the embedding tokens of that second pass are not counted. With a reranker the second pass reuses the first ranking, except when every page fits within the limit: then the selection makes no call, and the ranking for the metrics makes a reranking call whose tokens are not counted. The first triage after a new manual pays for embedding its pages, because `library sync` does not embed.
 - The Claude adapter does not use prompt caching yet, so its `cached_input_tokens` is zero in practice.
 - The unit of evidence is the page. Ranking by smaller pieces (`--chunk-size`, the `chunking` extra) is optional and off by default: on the one real manual it was tried on, it changed the retrieval metrics by no more than the noise between cases.
 - Pictures are not read. A page that explains icons or symbols keeps only its captions; a sync notes pages with five or more icon-sized embedded pictures, and misses those drawn as vector shapes.
@@ -172,10 +172,9 @@ uv run machine-fault-triage eval compare runs/baseline.json runs/sonnet.json
 ## Roadmap
 
 1. Hand-written cases and a first published baseline: accuracy, cost and latency
-2. A reranker over the selected pages
-3. The judging model validated against human labels, and extended to the top cause
-4. Tool-using agent variant, compared against the fixed pipeline
-5. Postgres adapter and full evaluation report
+2. The judging model validated against human labels, and extended to the top cause
+3. Tool-using agent variant, compared against the fixed pipeline
+4. Postgres adapter and full evaluation report
 
 ## Development
 

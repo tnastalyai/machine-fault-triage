@@ -34,6 +34,7 @@ sequenceDiagram
     participant reader as PhotoReader (external)
     participant selector as PageSelector
     participant embedder as Embedder (external)
+    participant reranker as Reranker (external)
     participant model as StructuredModel (external)
 
     caller->>core: fault report, tenant, device
@@ -49,6 +50,10 @@ sequenceDiagram
         opt hybrid selection and more pages than the limit
             selector->>embedder: the report, and the pages not in the vector cache
             embedder-->>selector: vectors
+        end
+        opt a reranker was given
+            selector->>reranker: the report and the candidate pages
+            reranker-->>selector: a score for each candidate
         end
         selector-->>core: the best-matching pages
     end
@@ -68,11 +73,11 @@ sequenceDiagram
 | Checks | The report, the ids, the limits | Nothing | A blank id, a report above `report_limit`, photos without a reader, an unknown prompt version: `InvalidRequestError` before any call is paid for |
 | Collect | Tenant and device | Documents and service records | Two documents or two records share an id: `InvalidRequestError`, because a citation could not tell them apart. An old edition next to its replacement is left out |
 | Read photos | Each photo of the report | One text per photo | The reader misreads a code: nothing detects it, and the quotes then verify for the wrong code. The readings are returned in `photo_readings` for a person to compare |
-| Select pages | The report with the readings, every page | At most `limit` pages | The right page is not among them: the answer cannot quote it. Measured in evaluation as `expected_page_sent` and the retrieval metrics |
+| Select pages | The report with the readings, every page | At most `limit` pages | The right page is not among them: the answer cannot quote it. Measured in evaluation as `expected_page_sent` and the retrieval metrics. A reranker that gives no usable answer leaves the first order as it was |
 | Ask | Instructions, apart from the evidence in tagged blocks | A draft with no `verified` field | A refusal is final and ends as `refused`. A draft that breaks the schema or is cut off is asked for again, `retries` times, then ends as `failed` with the fields that broke it. The API cannot be reached: `ModelCallError` |
 | Verify | The draft, and exactly the pages and records that were sent | Causes with `verified` set on each citation | A quote that is not on its page stays in the result, unverified. A cause without verified evidence drops to low confidence. Numbers found nowhere in the evidence are listed in `unsupported_figures` |
 
-The result always carries the tokens the run spent: `usage` for the model, every attempt included, `embedding_tokens` for page selection and `photo_usage` for the reader.
+The result always carries the tokens the run spent: `usage` for the model, every attempt included, `embedding_tokens` for page selection, `rerank_usage` for a reranking model and `photo_usage` for the reader.
 
 ### What verification does and does not prove
 
@@ -114,10 +119,10 @@ flowchart LR
 | Module | Holds |
 | --- | --- |
 | `inputs.py`, `models.py`, `drafts.py` | What goes in, what comes out, and the schema the model answers in |
-| `ports.py` | The protocols: `StructuredModel`, `PhotoReader`, `PageSelector`, `Embedder`, `OcrEngine`, `DocumentProvider`, `HistoryProvider`, `TextSplitter`, `PageRanker` |
+| `ports.py` | The protocols: `StructuredModel`, `PhotoReader`, `PageSelector`, `Embedder`, `OcrEngine`, `DocumentProvider`, `HistoryProvider`, `TextSplitter`, `PageRanker`, `CandidateRanker`, `Reranker` |
 | `pipeline.py` | `run_triage` |
 | `grounding.py` | Verification of quotes, records and numbers |
-| `selection.py`, `embeddings.py` | Keyword and hybrid page selection, the vector cache |
+| `selection.py`, `reranking.py`, `embeddings.py` | Keyword and hybrid page selection, reranking the candidates with a model, the vector cache |
 | `pdf.py`, `folder.py` | PDF loading and the folder of manuals with its registry |
 | `prompts.py` | Versioned instructions |
 | `render.py` | A result as plain text for a technician |

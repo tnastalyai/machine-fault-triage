@@ -15,6 +15,7 @@ from machine_fault_triage.ports import (
     GenerationStatus,
     PageImage,
     PhotoReadings,
+    Reranking,
 )
 
 
@@ -103,6 +104,31 @@ class FakeEmbedder:
             if word in text:
                 return vector
         return [0.0] * self._size
+
+
+class FakeReranker:
+    """A scripted reranker that never touches the network.
+
+    A passage scores the value of the first scripted word it contains, and
+    zero if it contains none. Calls are recorded.
+    """
+
+    def __init__(self, scores: Mapping[str, float], *, usage: Usage | None = None) -> None:
+        """Script the score of every passage that contains a given word, and the usage reported."""
+        self._scores = dict(scores)
+        self._usage = usage
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def rerank(self, query: str, passages: Sequence[str]) -> Reranking:
+        """Return the scripted score of each passage."""
+        self.calls.append((query, list(passages)))
+        return Reranking([self._score(text) for text in passages], self._usage)
+
+    def _score(self, text: str) -> float:
+        for word, value in self._scores.items():
+            if word in text:
+                return value
+        return 0.0
 
 
 class FakePhotoReader:

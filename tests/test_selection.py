@@ -33,7 +33,7 @@ def report(description: str) -> FaultReport:
 
 
 def selected(limit: int, description: str) -> list[tuple[str, int]]:
-    documents, _ = KeywordPageSelector(limit).select(report(description), [MANUAL, BULLETIN])
+    documents, *_ = KeywordPageSelector(limit).select(report(description), [MANUAL, BULLETIN])
     return [(document.id, page.number) for document in documents for page in document.pages]
 
 
@@ -81,14 +81,14 @@ def pages_of(documents: object) -> list[tuple[str, int]]:
 def test_chosen_page_brings_its_neighbours_within_the_limit() -> None:
     selector = KeywordPageSelector(3, neighbours=1)
 
-    documents, _ = selector.select(report("The display shows A.11 again."), [MANUAL, BULLETIN])
+    documents, *_ = selector.select(report("The display shows A.11 again."), [MANUAL, BULLETIN])
 
     assert pages_of(documents) == [("manual-1", 2), ("manual-1", 3), ("manual-1", 4)]
     assert selector.description == "keyword, at most 3 pages, 1 neighbouring on each side"
 
 
 def test_neighbours_never_push_the_selection_past_the_limit() -> None:
-    documents, _ = KeywordPageSelector(2, neighbours=1).select(
+    documents, *_ = KeywordPageSelector(2, neighbours=1).select(
         report("The display shows A.11 again."), [MANUAL, BULLETIN]
     )
 
@@ -107,7 +107,7 @@ def test_neighbour_is_the_next_page_number_not_the_next_page_in_the_file() -> No
         ),
     )
 
-    documents, _ = KeywordPageSelector(2, neighbours=1).select(report("A.11 again."), [sparse])
+    documents, *_ = KeywordPageSelector(2, neighbours=1).select(report("A.11 again."), [sparse])
 
     assert pages_of(documents) == [("sparse", 8)]
 
@@ -116,7 +116,7 @@ def test_page_with_the_same_meaning_is_found_without_a_shared_word() -> None:
     embedder = FakeEmbedder({"dark": [1.0, 0.0], "mains": [0.9, 0.1], "Cleaning": [0.0, 1.0]})
     selector = HybridPageSelector(embedder, 1, embedder_name="fake")
 
-    documents, _ = selector.select(report("The screen stays dark."), [MANUAL, BULLETIN])
+    documents, *_ = selector.select(report("The screen stays dark."), [MANUAL, BULLETIN])
 
     assert pages_of(documents)[0][0] in {"manual-1", "bulletin-7"}
     assert "mains" in documents[0].pages[0].text
@@ -127,7 +127,7 @@ def test_page_with_the_same_meaning_is_found_without_a_shared_word() -> None:
 def test_exact_fault_code_still_wins_in_a_hybrid_selection() -> None:
     embedder = FakeEmbedder({"A.11": [1.0, 0.0], "pressure": [1.0, 0.0], "Cleaning": [0.0, 1.0]})
 
-    documents, _ = HybridPageSelector(embedder, 1).select(
+    documents, *_ = HybridPageSelector(embedder, 1).select(
         report("The display shows A.11 again."), [MANUAL, BULLETIN]
     )
 
@@ -138,7 +138,7 @@ def test_blank_pages_are_not_embedded_and_unknown_text_matches_nothing() -> None
     blank = Document(id="blank", title="Blank", pages=(Page(number=1, text="  "),))
     embedder = FakeEmbedder({"Cleaning": [0.0, 1.0]})
 
-    documents, _ = HybridPageSelector(embedder, 1).select(report("Zzz qqq."), [MANUAL, blank])
+    documents, *_ = HybridPageSelector(embedder, 1).select(report("Zzz qqq."), [MANUAL, blank])
 
     assert all(text.strip() for call in embedder.page_calls for text in call)
     assert len(pages_of(documents)) == 1
@@ -149,7 +149,7 @@ def test_hybrid_selection_sends_small_documents_whole_without_embedding() -> Non
 
     selection = HybridPageSelector(embedder, 20).select(report("A.11"), [MANUAL])
 
-    assert selection == ([MANUAL], 0)
+    assert selection == ([MANUAL], 0, None)
     assert embedder.page_calls == []
 
 
@@ -177,7 +177,7 @@ def test_negative_neighbours_are_rejected() -> None:
 
 @pytest.mark.parametrize("typed", ["A11", "a11", "A-11", "A.11"])
 def test_fault_code_is_found_however_the_customer_typed_it(typed: str) -> None:
-    documents, _ = KeywordPageSelector(1).select(
+    documents, *_ = KeywordPageSelector(1).select(
         report(f"Error {typed} again."), [MANUAL, BULLETIN]
     )
 
@@ -212,7 +212,7 @@ def test_page_is_as_good_as_its_best_piece_and_is_kept_whole() -> None:
     )
     selector = KeywordPageSelector(1, splitter=LineSplitter())
 
-    documents, _ = selector.select(report("A.11 again."), [document])
+    documents, *_ = selector.select(report("A.11 again."), [document])
 
     assert documents[0].pages == (long_page,)
     assert selector.description == "keyword, at most 1 pages, ranked by lines"
@@ -226,7 +226,7 @@ def test_page_without_pieces_is_still_ranked_as_a_whole() -> None:
             del text
             return []
 
-    documents, _ = KeywordPageSelector(1, splitter=NoPieces()).select(
+    documents, *_ = KeywordPageSelector(1, splitter=NoPieces()).select(
         report("The display shows A.11 again."), [MANUAL, BULLETIN]
     )
 
@@ -237,7 +237,7 @@ def test_hybrid_selection_embeds_pieces_when_given_a_splitter() -> None:
     embedder = FakeEmbedder({"dark": [1.0, 0.0], "mains": [0.9, 0.1], "Cleaning": [0.0, 1.0]})
     selector = HybridPageSelector(embedder, 1, embedder_name="fake", splitter=LineSplitter())
 
-    documents, _ = selector.select(report("The screen stays dark."), [MANUAL, BULLETIN])
+    documents, *_ = selector.select(report("The screen stays dark."), [MANUAL, BULLETIN])
 
     assert "mains" in documents[0].pages[0].text
     assert all("\n" not in text for call in embedder.page_calls for text in call)

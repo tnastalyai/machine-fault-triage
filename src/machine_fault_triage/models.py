@@ -151,6 +151,8 @@ class TriageResult(_Model):
     ``photo_readings`` holds what the photo reader saw on each photo of the
     report, in order, so that a person can compare it with the photo; it is
     untrusted text too. ``photo_usage`` holds the tokens that reading spent.
+    ``rerank_usage`` holds the tokens of a model that reordered the candidate
+    pages, when page selection used one.
     """
 
     status: TriageStatus
@@ -175,6 +177,7 @@ class TriageResult(_Model):
     attempts: int = Field(default=1, ge=1)
     photo_readings: tuple[str, ...] = ()
     photo_usage: Usage | None = None
+    rerank_usage: Usage | None = None
 
     @model_validator(mode="after")
     def _status_matches_content(self) -> Self:

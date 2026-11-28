@@ -11,7 +11,8 @@ from machine_fault_triage.evals import (
 )
 from machine_fault_triage.evals.judge import _Opinion
 from machine_fault_triage.inputs import Photo
-from machine_fault_triage.models import TriageStatus
+from machine_fault_triage.models import TriageStatus, Usage
+from machine_fault_triage.reranking import _Score, _Scores
 from machine_fault_triage.testing import FakeEmbedder, FakeModel, FakePhotoReader
 from tests.factories import (
     MANUAL_ID,
@@ -128,6 +129,11 @@ def configured_model(answer: str) -> FakeModel:
 
 def configured_reader(text: str = "E7") -> FakePhotoReader:
     return FakePhotoReader([text] * 20)
+
+
+def configured_reranker(best: str = "1") -> FakeModel:
+    scores = _Scores(scores=[_Score(candidate=int(best), relevance=3)])
+    return FakeModel([scores] * 20, usage=Usage(input_tokens=300, output_tokens=20))
 
 
 def configured_judge(verdict: str = "supports") -> FakeModel:

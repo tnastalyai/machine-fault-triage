@@ -18,6 +18,7 @@ from machine_fault_triage.evals.report import Pricing, RunReport, render_summary
 from machine_fault_triage.evals.runner import run_eval
 from machine_fault_triage.ports import TextSplitter
 from machine_fault_triage.prompts import CURRENT_PROMPT_VERSION
+from machine_fault_triage.reranking import ModelReranker, RerankingPageSelector, reranking_digest
 from machine_fault_triage.selection import HybridPageSelector, KeywordPageSelector
 
 if TYPE_CHECKING:
@@ -180,6 +181,26 @@ def _parser() -> argparse.ArgumentParser:
         help="with --embedder: keep page vectors in this file between runs",
     )
     run.add_argument(
+        "--reranker",
+        metavar="MODULE:CALLABLE",
+        help="with --pages: reorder the candidate pages with the model returned by this"
+        " callable, and keep the best N",
+    )
+    run.add_argument(
+        "--reranker-option",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="keyword argument for the reranker callable; repeat for several",
+    )
+    run.add_argument(
+        "--candidates",
+        type=int,
+        metavar="N",
+        default=60,
+        help="with --reranker: how many pages the first selection hands to the reranker",
+    )
+    run.add_argument(
         "--prompt",
         type=int,
         metavar="VERSION",
@@ -315,36 +336,57 @@ def _compare(arguments: argparse.Namespace) -> str:
     )
 
 
-def _selector(arguments: argparse.Namespace) -> KeywordPageSelector | HybridPageSelector | None:
+def _selector(
+    arguments: argparse.Namespace,
+) -> KeywordPageSelector | HybridPageSelector | RerankingPageSelector | None:
     refinements = (
         arguments.neighbours,
         arguments.embedder,
         arguments.embedding_cache,
         arguments.chunk_size,
+        arguments.reranker,
     )
     if arguments.pages is None:
         if any(refinements):
-            message = "--neighbours, --chunk-size, --embedder and --embedding-cache need --pages"
+            message = (
+                "--neighbours, --chunk-size, --embedder, --embedding-cache and --reranker"
+                " need --pages"
+            )
             raise InvalidRequestError(message)
         return None
+    if arguments.reranker is None:
+        return _first_selection(arguments, arguments.pages, arguments.neighbours)
+    if arguments.candidates < arguments.pages:
+        message = "--candidates must be at least --pages"
+        raise InvalidRequestError(message)
+    first = _first_selection(arguments, arguments.candidates, 0)
+    model: StructuredModel = _load("reranker", arguments.reranker, arguments.reranker_option)
+    return RerankingPageSelector(
+        first,
+        ModelReranker(model),
+        arguments.pages,
+        neighbours=arguments.neighbours,
+        reranker_name=" ".join(
+            (arguments.reranker, *arguments.reranker_option, f"instructions {reranking_digest()}")
+        ),
+    )
+
+
+def _first_selection(
+    arguments: argparse.Namespace, limit: int, neighbours: int
+) -> KeywordPageSelector | HybridPageSelector:
     splitter = _splitter(arguments)
     if arguments.embedder is None:
         if arguments.embedding_cache:
             message = "--embedding-cache needs --embedder"
             raise InvalidRequestError(message)
-        return KeywordPageSelector(
-            arguments.pages, neighbours=arguments.neighbours, splitter=splitter
-        )
+        return KeywordPageSelector(limit, neighbours=neighbours, splitter=splitter)
     embedder: Embedder = _load("embedder", arguments.embedder, arguments.embedder_option)
     name = " ".join((arguments.embedder, *arguments.embedder_option))
     if arguments.embedding_cache:
         embedder = CachedEmbedder(embedder, arguments.embedding_cache, model=name)
     return HybridPageSelector(
-        embedder,
-        arguments.pages,
-        neighbours=arguments.neighbours,
-        embedder_name=name,
-        splitter=splitter,
+        embedder, limit, neighbours=neighbours, embedder_name=name, splitter=splitter
     )
 
 

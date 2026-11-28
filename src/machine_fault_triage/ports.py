@@ -149,10 +149,15 @@ class DocumentProvider(Protocol):
 
 
 class Selection(NamedTuple):
-    """The pages chosen for one report, and the tokens spent on choosing them."""
+    """The pages chosen for one report, and the tokens spent on choosing them.
+
+    ``rerank_usage`` holds the tokens of a model that reordered the pages,
+    when one did and reported them.
+    """
 
     documents: Sequence[Document]
     embedding_tokens: int = 0
+    rerank_usage: Usage | None = None
 
 
 class PageSelector(Protocol):
@@ -201,6 +206,41 @@ class PageRanker(Protocol):
 
     def rank(self, report: FaultReport, documents: Sequence[Document]) -> Sequence[tuple[str, int]]:
         """Return the kept pages as ``(document id, page number)``, best first."""
+        ...
+
+
+class Ranking(NamedTuple):
+    """Pages kept for one report, best first, and the embedding tokens spent on ranking them."""
+
+    pages: Sequence[tuple[str, int]]
+    embedding_tokens: int = 0
+
+
+class CandidateRanker(Protocol):
+    """A page ranker that also says what its ranking cost, so that a reranker can build on it."""
+
+    @property
+    def description(self) -> str:
+        """A short name of the ranking for evaluation reports."""
+        ...
+
+    def ranking(self, report: FaultReport, documents: Sequence[Document]) -> Ranking:
+        """Return the kept pages as ``(document id, page number)``, best first, with their cost."""
+        ...
+
+
+class Reranking(NamedTuple):
+    """One relevance score per passage, higher is better, with the tokens spent when known."""
+
+    scores: Sequence[float]
+    usage: Usage | None = None
+
+
+class Reranker(Protocol):
+    """Model that reads a fault report and candidate passages and scores how well each fits."""
+
+    def rerank(self, query: str, passages: Sequence[str]) -> Reranking:
+        """Return one score per passage, in the order given."""
         ...
 
 

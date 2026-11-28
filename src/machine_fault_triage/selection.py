@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from machine_fault_triage.errors import InvalidRequestError
 from machine_fault_triage.inputs import Document, FaultReport
-from machine_fault_triage.ports import Embedder, Selection, TextSplitter
+from machine_fault_triage.ports import Embedder, Ranking, Selection, TextSplitter
 
 _TOKEN = re.compile(r"\w+(?:[.\-/]\w+)*")
 _CODE = re.compile(r"[^\W\d_]{1,2}\d{1,4}")
@@ -66,16 +66,20 @@ class KeywordPageSelector:
         """Return the kept pages as ``(document id, page number)``, best first."""
         pieces = _pieces(documents, self._splitter)
         ranked = _pages(pieces, _keyword_order(report, pieces))
-        return _within(documents, ranked, self._limit, self._neighbours)
+        return within(documents, ranked, self._limit, self._neighbours)
+
+    def ranking(self, report: FaultReport, documents: Sequence[Document]) -> Ranking:
+        """Return the kept pages, best first; keyword matching spends no tokens."""
+        return Ranking(self.rank(report, documents))
 
     def select(self, report: FaultReport, documents: Sequence[Document]) -> Selection:
         """Return the documents with only their best-matching pages, in page order.
 
         Documents that fit within the limit as they are come back unchanged.
         """
-        if _page_count(documents) <= self._limit:
+        if page_count(documents) <= self._limit:
             return Selection(documents)
-        return Selection(_only(documents, self.rank(report, documents)))
+        return Selection(only_pages(documents, self.rank(report, documents)))
 
 
 class HybridPageSelector:
@@ -130,6 +134,10 @@ class HybridPageSelector:
         """
         return self._ranked(report, documents)[0]
 
+    def ranking(self, report: FaultReport, documents: Sequence[Document]) -> Ranking:
+        """Return the kept pages, best first, and the embedding tokens spent on ranking them."""
+        return Ranking(*self._ranked(report, documents))
+
     def select(self, report: FaultReport, documents: Sequence[Document]) -> Selection:
         """Return the documents with only their best-matching pages, in page order.
 
@@ -138,10 +146,10 @@ class HybridPageSelector:
         tokens the embedder billed for the report and for pages it had not
         embedded before.
         """
-        if _page_count(documents) <= self._limit:
+        if page_count(documents) <= self._limit:
             return Selection(documents)
         ranked, tokens = self._ranked(report, documents)
-        return Selection(_only(documents, ranked), tokens)
+        return Selection(only_pages(documents, ranked), tokens)
 
     def _ranked(self, report: FaultReport, documents: Sequence[Document]) -> tuple[list[_Key], int]:
         pieces = _pieces(documents, self._splitter)
@@ -152,7 +160,7 @@ class HybridPageSelector:
             for position, index in enumerate(order[:depth], start=1):
                 fused[index] = fused.get(index, 0.0) + 1 / (_RANK_DAMPING + position)
         ranked = _pages(pieces, sorted(fused, key=lambda index: -fused[index]))
-        return _within(documents, ranked, self._limit, self._neighbours), tokens
+        return within(documents, ranked, self._limit, self._neighbours), tokens
 
     def _semantic_order(
         self, report: FaultReport, pieces: Sequence[_Piece]
@@ -184,7 +192,8 @@ def _describe(kind: str, limit: int, neighbours: int, splitter: TextSplitter | N
     return f"{kind}, at most {limit} pages{around}{ranked}"
 
 
-def _page_count(documents: Sequence[Document]) -> int:
+def page_count(documents: Sequence[Document]) -> int:
+    """Count the pages of all documents."""
     return sum(len(document.pages) for document in documents)
 
 
@@ -211,9 +220,10 @@ def _keyword_order(report: FaultReport, pieces: Sequence[_Piece]) -> list[int]:
     return sorted(matched, key=lambda index: -scores[index])
 
 
-def _within(
+def within(
     documents: Sequence[Document], ranked: Sequence[_Key], limit: int, neighbours: int
 ) -> list[_Key]:
+    """Keep ranked pages, each with its neighbours, until ``limit`` pages are kept."""
     existing = {(document.id, page.number) for document in documents for page in document.pages}
     kept: dict[_Key, None] = {}
     for document_id, number in ranked:
@@ -226,7 +236,8 @@ def _within(
     return list(kept)
 
 
-def _only(documents: Sequence[Document], kept: Sequence[_Key]) -> list[Document]:
+def only_pages(documents: Sequence[Document], kept: Sequence[_Key]) -> list[Document]:
+    """Cut the documents down to the kept pages, dropping documents left with none."""
     pages = set(kept)
     return [
         document.model_copy(

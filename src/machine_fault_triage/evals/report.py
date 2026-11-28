@@ -140,6 +140,10 @@ class RunReport(_Record):
         """Total the tokens spent on reading the photos of the reports, if any were reported."""
         return total_usage(run.result.photo_usage for run in self.runs())
 
+    def rerank_usage(self) -> Usage | None:
+        """Total the tokens a reranking model spent on choosing pages, if any were reported."""
+        return total_usage(run.result.rerank_usage for run in self.runs())
+
     def judge_usage(self) -> Usage | None:
         """Total the tokens a judging model spent on this report, if any were reported."""
         return total_usage(run.judge_usage for run in self.runs())
@@ -238,6 +242,12 @@ def _resources(report: RunReport) -> str:
             f"{photos.input_tokens} input and {photos.output_tokens} output tokens"
             f" for reading photos with {report.photo_reader or 'an unnamed reader'},"
             " not in the cost"
+        )
+    reranked = report.rerank_usage()
+    if reranked is not None:
+        parts.append(
+            f"{reranked.input_tokens} input and {reranked.output_tokens} output tokens"
+            " for reranking pages, not in the cost"
         )
     if report.judge is not None:
         parts.append(_judging(report))

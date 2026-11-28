@@ -6,6 +6,7 @@ import pytest
 from machine_fault_triage import CachedEmbedder
 from machine_fault_triage.cli import main
 from machine_fault_triage.evals import Metric, Pricing, RunReport
+from machine_fault_triage.reranking import reranking_digest
 from machine_fault_triage.testing import FakeEmbedder
 from tests.evals.factories import CASE_TOML, DOCUMENT_TOML, write_dataset
 from tests.pdf_files import write_pdf
@@ -15,6 +16,7 @@ ABSTAINING = "tests.evals.factories:abstaining_model"
 EMBEDDER = "tests.evals.factories:configured_embedder"
 READER = "tests.evals.factories:configured_reader"
 JUDGE = "tests.evals.factories:configured_judge"
+RERANKER = "tests.evals.factories:configured_reranker"
 
 
 def run(dataset: Path, model: str, out: Path) -> int:
@@ -112,6 +114,25 @@ def test_neighbours_and_embedder_options_shape_the_page_selection(tmp_path: Path
     assert cache.is_file()
 
 
+def test_reranker_option_reorders_candidates_and_reports_its_tokens(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code, out = run_with(
+        tmp_path, *("--pages", "1", "--candidates", "2", "--reranker", RERANKER)
+    )
+
+    report = RunReport.model_validate_json(out.read_text(encoding="utf-8"))
+    assert exit_code == 0
+    assert report.page_selection == (
+        f"keyword, at most 2 pages, reranked with {RERANKER} instructions {reranking_digest()},"
+        " at most 1 pages"
+    )
+    assert report.cases[0].repeats[0].scores[Metric.EXPECTED_PAGE_SENT] == 1
+    assert "300 input and 20 output tokens for reranking pages, not in the cost" in (
+        capsys.readouterr().out
+    )
+
+
 def test_hybrid_selection_works_without_a_cache(tmp_path: Path) -> None:
     exit_code, _ = run_with(tmp_path, "--pages", "1", "--embedder", EMBEDDER)
 
@@ -122,6 +143,12 @@ def test_hybrid_selection_works_without_a_cache(tmp_path: Path) -> None:
     ("options", "message"),
     [
         (("--neighbours", "1"), "need --pages"),
+        (("--reranker", RERANKER), "need --pages"),
+        (("--pages", "3", "--candidates", "2", "--reranker", RERANKER), "at least --pages"),
+        (
+            ("--pages", "1", "--reranker", "tests.evals.factories:missing"),
+            "cannot load the reranker",
+        ),
         (("--embedder", EMBEDDER), "need --pages"),
         (("--pages", "1", "--embedding-cache", "vectors.sqlite"), "needs --embedder"),
         (
