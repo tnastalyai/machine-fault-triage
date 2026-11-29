@@ -138,6 +138,16 @@ print(result.embedding_tokens, result.photo_usage)
 
 `usage` is `None` when the model adapter reports no tokens, as `FakeModel` does here. It is set for refused and truncated calls too, which are billed, and totals every attempt when an answer was asked for again (`result.attempts`). `cached_input_tokens` is the part of the input that the provider read from its prompt cache. `embedding_tokens` counts the fault report and the pages embedded for the first time; pages in the vector cache cost nothing. `photo_usage` holds the tokens of reading the photos of the report, kept apart because the reader can be another model at another price; `rerank_usage` does the same for a model that reordered the candidate pages.
 
+## Storing results
+
+A result serializes to JSON with `result.model_dump_json()` and loads back with `TriageResult.model_validate_json()`. Its shape is versioned: `schema_version` names the version a result was built with, and [`schemas/`](schemas) holds the JSON Schema of each version, so that an application in another language can generate its types and validate what it stores. `machine-fault-triage schema` prints the current one. A change that could break a reader of stored results raises the version and adds a new file; old files stay.
+
+What an application usually needs from a result:
+
+- **Citations.** A document citation names the document id, its title and `page`, the position of the page in the file counted from 1, so it can open the file at that page. A citation of a document or service record that was not supplied is dropped. A citation of a supplied page whose quote is not on it is kept with `verified` false; show only verified citations as sources.
+- **No answer.** `status` is `refused` or `failed`, and `failure_kind` says why: `refused`, `truncated` or `invalid_answer`. `not_enough_data` is an answer, with `missing` and `questions_for_customer`.
+- **Refused requests.** `run_triage` raises `InvalidRequestError` for arguments it cannot use. Its subclasses `ReportTooLargeError`, `EvidenceTooLargeError` and `PhotosRejectedError` mark the cases a caller may want to handle on its own, and `ModelCallError` means the provider could not be reached. All derive from `TriageError`.
+
 ## Evaluation
 
 Changes to prompts, models or page selection are judged on a dataset, with metrics computed in code: answering or abstaining as the evidence allows, the expected top cause, the expected page sent and cited, retrieval on its own (recall, precision, reciprocal rank, NDCG), the share of citations that verify, resistance to prompt injection, and safety warnings ([ADR 0002](docs/adr/0002-score-evaluations-in-code.md)). Prompts are versioned and old versions stay runnable ([docs/prompts.md](docs/prompts.md)).

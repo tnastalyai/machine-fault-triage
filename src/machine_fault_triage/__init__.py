@@ -1,7 +1,15 @@
 """Evidence-grounded fault triage for field service equipment."""
 
 from machine_fault_triage.embeddings import CachedEmbedder
-from machine_fault_triage.errors import InvalidRequestError, TriageError
+from machine_fault_triage.errors import (
+    DocumentLoadError,
+    EvidenceTooLargeError,
+    InvalidRequestError,
+    ModelCallError,
+    PhotosRejectedError,
+    ReportTooLargeError,
+    TriageError,
+)
 from machine_fault_triage.inputs import Document, FaultReport, Page, Photo, ServiceRecord
 from machine_fault_triage.models import (
     Cause,
@@ -10,6 +18,7 @@ from machine_fault_triage.models import (
     DocumentCitation,
     ErrorCode,
     EvidenceLevel,
+    FailureKind,
     HistoryCitation,
     HistoryScope,
     PageSource,
@@ -55,10 +64,13 @@ __all__ = [
     "Confidence",
     "Document",
     "DocumentCitation",
+    "DocumentLoadError",
     "DocumentProvider",
     "Embedder",
     "ErrorCode",
     "EvidenceLevel",
+    "EvidenceTooLargeError",
+    "FailureKind",
     "FaultReport",
     "Generation",
     "GenerationRequest",
@@ -69,6 +81,7 @@ __all__ = [
     "HybridPageSelector",
     "InvalidRequestError",
     "KeywordPageSelector",
+    "ModelCallError",
     "ModelReranker",
     "OcrEngine",
     "Page",
@@ -79,7 +92,9 @@ __all__ = [
     "Photo",
     "PhotoReader",
     "PhotoReadings",
+    "PhotosRejectedError",
     "Ranking",
+    "ReportTooLargeError",
     "Reranker",
     "Reranking",
     "RerankingPageSelector",

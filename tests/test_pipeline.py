@@ -6,12 +6,16 @@ from machine_fault_triage import (
     Confidence,
     Document,
     EvidenceLevel,
+    EvidenceTooLargeError,
+    FailureKind,
     FaultReport,
     GenerationStatus,
     InvalidRequestError,
     KeywordPageSelector,
     Page,
     Photo,
+    PhotosRejectedError,
+    ReportTooLargeError,
     Selection,
     ServiceRecord,
     TriageResult,
@@ -116,15 +120,15 @@ def test_answer_without_causes_is_not_enough_data_even_if_the_model_claims_other
 
 
 @pytest.mark.parametrize(
-    ("generation_status", "triage_status"),
+    ("generation_status", "triage_status", "failure_kind"),
     [
-        (GenerationStatus.REFUSED, TriageStatus.REFUSED),
-        (GenerationStatus.TRUNCATED, TriageStatus.FAILED),
-        (GenerationStatus.INVALID, TriageStatus.FAILED),
+        (GenerationStatus.REFUSED, TriageStatus.REFUSED, FailureKind.REFUSED),
+        (GenerationStatus.TRUNCATED, TriageStatus.FAILED, FailureKind.TRUNCATED),
+        (GenerationStatus.INVALID, TriageStatus.FAILED, FailureKind.INVALID_ANSWER),
     ],
 )
-def test_model_call_without_output_maps_to_a_result_status(
-    generation_status: GenerationStatus, triage_status: TriageStatus
+def test_model_call_without_output_maps_to_a_result_status_and_failure_kind(
+    generation_status: GenerationStatus, triage_status: TriageStatus, failure_kind: FailureKind
 ) -> None:
     evidence = StaticEvidence([manual()])
 
@@ -137,7 +141,7 @@ def test_model_call_without_output_maps_to_a_result_status(
         history=evidence,
     )
 
-    assert result.status is triage_status
+    assert (result.status, result.failure_kind) == (triage_status, failure_kind)
     assert result.causes == ()
     assert result.evidence_level is EvidenceLevel.NONE
 
@@ -385,7 +389,7 @@ def test_report_over_the_limit_is_refused_before_anything_is_paid_for() -> None:
     evidence = StaticEvidence([manual()])
     report = FaultReport(description="x" * 20_001, language="en")
 
-    with pytest.raises(InvalidRequestError, match="20001 characters, more than the limit of 20000"):
+    with pytest.raises(ReportTooLargeError, match="20001 characters, more than the limit of 20000"):
         run_triage(
             report,
             tenant_id="tenant-1",
@@ -421,7 +425,9 @@ def test_evidence_over_the_limit_is_refused_before_the_model_is_called() -> None
     model = FakeModel([])
     evidence = StaticEvidence([manual()])
 
-    with pytest.raises(InvalidRequestError, match="more than the limit of 50; select fewer pages"):
+    with pytest.raises(
+        EvidenceTooLargeError, match="more than the limit of 50; select fewer pages"
+    ):
         run_triage(
             fault_report(),
             tenant_id="tenant-1",
@@ -774,7 +780,7 @@ def test_code_shown_only_on_a_photo_finds_its_page() -> None:
 def test_report_with_photos_and_no_reader_is_refused_before_the_model_is_called() -> None:
     model = FakeModel([])
 
-    with pytest.raises(InvalidRequestError, match="no photo_reader was given"):
+    with pytest.raises(PhotosRejectedError, match="no photo_reader was given"):
         triage_photos(report_with_photos(), model, None)
 
     assert model.requests == []
@@ -786,7 +792,7 @@ def test_more_or_larger_photos_than_allowed_are_refused_before_anything_is_read(
 ) -> None:
     reader = FakePhotoReader(["Display shows E7."] * 2)
 
-    with pytest.raises(InvalidRequestError, match="the fault report has 2 photos, the largest of"):
+    with pytest.raises(PhotosRejectedError, match="the fault report has 2 photos, the largest of"):
         triage_photos(
             report_with_photos(2),
             FakeModel([]),

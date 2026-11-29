@@ -9,6 +9,18 @@ class InvalidRequestError(TriageError):
     """A triage run was started with arguments that cannot be used."""
 
 
+class ReportTooLargeError(InvalidRequestError):
+    """A fault report is longer than the limit of a triage run."""
+
+
+class EvidenceTooLargeError(InvalidRequestError):
+    """The evidence of a triage run is longer than its limit, so the model was not called."""
+
+
+class PhotosRejectedError(InvalidRequestError):
+    """The photos of a fault report cannot be read: there is no reader, or they break the limits."""
+
+
 class DatasetError(TriageError):
     """An evaluation dataset could not be loaded or contradicts itself."""
 

@@ -3,7 +3,13 @@
 from collections.abc import Sequence
 
 from machine_fault_triage.drafts import DraftTriage
-from machine_fault_triage.errors import InvalidRequestError, ModelCallError
+from machine_fault_triage.errors import (
+    EvidenceTooLargeError,
+    InvalidRequestError,
+    ModelCallError,
+    PhotosRejectedError,
+    ReportTooLargeError,
+)
 from machine_fault_triage.grounding import (
     evidence_level,
     ground,
@@ -18,6 +24,7 @@ from machine_fault_triage.inputs import (
 )
 from machine_fault_triage.models import (
     EvidenceLevel,
+    FailureKind,
     TriageResult,
     TriageStatus,
     Usage,
@@ -43,9 +50,21 @@ from machine_fault_triage.prompts import (
 )
 
 _STATUS_WITHOUT_OUTPUT = {
-    GenerationStatus.REFUSED: (TriageStatus.REFUSED, "The model declined to answer."),
-    GenerationStatus.TRUNCATED: (TriageStatus.FAILED, "The model answer was cut off."),
-    GenerationStatus.INVALID: (TriageStatus.FAILED, "The model answer did not match the schema."),
+    GenerationStatus.REFUSED: (
+        TriageStatus.REFUSED,
+        FailureKind.REFUSED,
+        "The model declined to answer.",
+    ),
+    GenerationStatus.TRUNCATED: (
+        TriageStatus.FAILED,
+        FailureKind.TRUNCATED,
+        "The model answer was cut off.",
+    ),
+    GenerationStatus.INVALID: (
+        TriageStatus.FAILED,
+        FailureKind.INVALID_ANSWER,
+        "The model answer did not match the schema.",
+    ),
 }
 _LONGEST_DEVICE_MODEL = 200
 _LONGEST_READING = 2000
@@ -115,11 +134,12 @@ def run_triage(  # noqa: PLR0913
     Raises:
         InvalidRequestError: If ``tenant_id`` or ``device_id`` is blank, if
             ``device_model`` is blank or longer than 200 characters, if
-            no prompt has the given version, if ``retries`` is negative, if
-            two documents or two service records share an id, if the report
-            exceeds ``report_limit``, if it has photos and no
-            ``photo_reader`` is given or the photos exceed their limits, or
-            if the evidence exceeds ``evidence_limit``.
+            no prompt has the given version, if ``retries`` is negative, or
+            if two documents or two service records share an id.
+        ReportTooLargeError: If the report exceeds ``report_limit``.
+        PhotosRejectedError: If the report has photos and no ``photo_reader``
+            is given, or the photos exceed their limits.
+        EvidenceTooLargeError: If the evidence exceeds ``evidence_limit``.
         ModelCallError: If the photo reader does not return one text per photo.
     """
     check_report_size(report, report_limit)
@@ -164,8 +184,8 @@ def run_triage(  # noqa: PLR0913
         "rerank_usage": rerank_usage,
     }
     if generation.output is None:
-        status, summary = _STATUS_WITHOUT_OUTPUT[generation.status]
-        failed = _without_causes(status, summary, report, prompt_version)
+        status, kind, summary = _STATUS_WITHOUT_OUTPUT[generation.status]
+        failed = _without_causes(status, kind, summary, report, prompt_version)
         return failed.model_copy(update={**spent, "failure": generation.detail})
     figures = unsupported_figures(
         _answer_texts(generation.output),
@@ -214,7 +234,7 @@ def check_report_size(report: FaultReport, limit: int) -> None:
     """Refuse a fault report that is longer than ``limit`` characters.
 
     Raises:
-        InvalidRequestError: If the report exceeds the limit.
+        ReportTooLargeError: If the report exceeds the limit.
     """
     size = len(report.description)
     if size > limit:
@@ -222,7 +242,7 @@ def check_report_size(report: FaultReport, limit: int) -> None:
             f"the fault report holds {size} characters, more than the limit of {limit};"
             " shorten it or raise the limit"
         )
-        raise InvalidRequestError(message)
+        raise ReportTooLargeError(message)
 
 
 def check_device_model(device_model: str | None) -> None:
@@ -244,21 +264,21 @@ def check_photos(report: FaultReport, limit: int, size_limit: int, *, has_reader
     """Refuse photos that nothing would read, or more or larger photos than allowed.
 
     Raises:
-        InvalidRequestError: If the report has photos and there is no reader,
+        PhotosRejectedError: If the report has photos and there is no reader,
             more than ``limit`` photos, or a photo above ``size_limit`` bytes.
     """
     if not report.photos:
         return
     if not has_reader:
         message = "the fault report has photos, but no photo_reader was given to read them"
-        raise InvalidRequestError(message)
+        raise PhotosRejectedError(message)
     largest = max(len(photo.data) for photo in report.photos)
     if len(report.photos) > limit or largest > size_limit:
         message = (
             f"the fault report has {len(report.photos)} photos, the largest of {largest} bytes;"
             f" the limits are {limit} photos of {size_limit} bytes each"
         )
-        raise InvalidRequestError(message)
+        raise PhotosRejectedError(message)
 
 
 def _read_photos(report: FaultReport, reader: PhotoReader | None) -> PhotoReadings:
@@ -285,7 +305,7 @@ def check_evidence_size(request: GenerationRequest, limit: int) -> None:
     """Refuse a request whose evidence is longer than ``limit`` characters.
 
     Raises:
-        InvalidRequestError: If the evidence exceeds the limit.
+        EvidenceTooLargeError: If the evidence exceeds the limit.
     """
     size = sum(len(block.label) + len(block.content) for block in request.untrusted)
     if size > limit:
@@ -293,7 +313,7 @@ def check_evidence_size(request: GenerationRequest, limit: int) -> None:
             f"the evidence holds {size} characters, more than the limit of {limit};"
             " select fewer pages or raise the limit"
         )
-        raise InvalidRequestError(message)
+        raise EvidenceTooLargeError(message)
 
 
 def evidence_request(  # noqa: PLR0913
@@ -387,10 +407,15 @@ def _answer_texts(draft: DraftTriage) -> list[str]:
 
 
 def _without_causes(
-    status: TriageStatus, summary: str, report: FaultReport, prompt_version: int
+    status: TriageStatus,
+    kind: FailureKind,
+    summary: str,
+    report: FaultReport,
+    prompt_version: int,
 ) -> TriageResult:
     return TriageResult(
         status=status,
+        failure_kind=kind,
         summary=summary,
         evidence_level=EvidenceLevel.NONE,
         language=report.language,

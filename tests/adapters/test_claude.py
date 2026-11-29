@@ -7,13 +7,7 @@ import anthropic
 import httpx2
 import pytest
 
-from machine_fault_triage import (
-    GenerationRequest,
-    GenerationStatus,
-    Photo,
-    UntrustedBlock,
-    Usage,
-)
+from machine_fault_triage import GenerationRequest, GenerationStatus, Photo, UntrustedBlock, Usage
 from machine_fault_triage.adapters.claude import ClaudeModel, ClaudePhotoReader, Effort
 from machine_fault_triage.drafts import DraftTriage
 from machine_fault_triage.errors import ModelCallError

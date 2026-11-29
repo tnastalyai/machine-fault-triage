@@ -20,8 +20,13 @@ EXTRACTION_VERSION = 2
 """Raised whenever ``load_pdf`` starts to return different text for the same file."""
 
 
-def load_pdf(path: Path, *, document_id: str, title: str, ocr: OcrEngine | None = None) -> Document:
+def load_pdf(
+    source: Path | bytes, *, document_id: str, title: str, ocr: OcrEngine | None = None
+) -> Document:
     """Read the text of a PDF, one ``Page`` per PDF page that has text.
+
+    ``source`` is the path of the file or its content, for a file that was
+    downloaded and never written to disk.
 
     Page numbers are positions in the file, starting at 1. They can differ
     from the numbers printed on the pages, for example after a cover sheet.
@@ -41,10 +46,11 @@ def load_pdf(path: Path, *, document_id: str, title: str, ocr: OcrEngine | None 
         DocumentLoadError: If the file cannot be read as a PDF, or if no page
             yields text, as in a scanned manual read without ``ocr``.
     """
+    name = source if isinstance(source, Path) else f"document {document_id!r}"
     try:
-        pdf = pypdfium2.PdfDocument(path)
+        pdf = pypdfium2.PdfDocument(source)
     except (OSError, pypdfium2.PdfiumError) as error:
-        message = f"{path} cannot be read as a PDF: {error}"
+        message = f"{name} cannot be read as a PDF: {error}"
         raise DocumentLoadError(message) from error
     try:
         pages = tuple(
@@ -54,9 +60,9 @@ def load_pdf(path: Path, *, document_id: str, title: str, ocr: OcrEngine | None 
         pdf.close()
     if not pages:
         message = (
-            f"{path} has no text layer; scanned documents need character recognition first"
+            f"{name} has no text layer; scanned documents need character recognition first"
             if ocr is None
-            else f"{path} has no text layer, and no text was recognised on its pages"
+            else f"{name} has no text layer, and no text was recognised on its pages"
         )
         raise DocumentLoadError(message)
     return Document(id=document_id, title=title, pages=pages)

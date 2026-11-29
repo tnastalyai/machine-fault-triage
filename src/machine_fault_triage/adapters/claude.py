@@ -5,7 +5,12 @@ from collections.abc import Sequence
 from typing import Literal
 
 import anthropic
-from anthropic.types import ImageBlockParam, OutputConfigParam, TextBlockParam
+from anthropic.types import (
+    Base64ImageSourceParam,
+    ImageBlockParam,
+    OutputConfigParam,
+    TextBlockParam,
+)
 from pydantic import BaseModel, ValidationError
 
 from machine_fault_triage.adapters._evidence import OPENING, with_boundary_rule, wrap
@@ -142,14 +147,14 @@ class ClaudePhotoReader:
 
 
 def _image(photo: Photo) -> ImageBlockParam:
-    return {
-        "type": "image",
-        "source": {
-            "type": "base64",
-            "media_type": photo.media_type,
-            "data": base64.b64encode(photo.data).decode("ascii"),
-        },
-    }
+    return ImageBlockParam(
+        type="image",
+        source=Base64ImageSourceParam(
+            type="base64",
+            media_type=photo.media_type,
+            data=base64.b64encode(photo.data).decode("ascii"),
+        ),
+    )
 
 
 def _usage(usage: anthropic.types.Usage) -> Usage:

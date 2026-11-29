@@ -109,3 +109,23 @@ def test_small_pictures_on_a_page_are_counted(tmp_path: Path) -> None:
     document = load_pdf(path, document_id="manual-1", title="Service manual")
 
     assert [page.small_images for page in document.pages] == [6, 0]
+
+
+def test_content_of_a_file_is_read_like_the_file(tmp_path: Path) -> None:
+    path = write_pdf(tmp_path / "manual.pdf", [["Cover"], [], ["E7: flow sensor fault."]])
+
+    document = load_pdf(path.read_bytes(), document_id="manual-1", title="Service manual")
+
+    assert document == load_pdf(path, document_id="manual-1", title="Service manual")
+
+
+def test_content_that_is_not_a_pdf_is_rejected_by_document_id() -> None:
+    with pytest.raises(DocumentLoadError, match="document 'manual-1' cannot be read as a PDF"):
+        load_pdf(b"not a pdf", document_id="manual-1", title="Service manual")
+
+
+def test_content_without_a_text_layer_is_rejected_by_document_id(tmp_path: Path) -> None:
+    content = write_pdf(tmp_path / "scan.pdf", [[], []]).read_bytes()
+
+    with pytest.raises(DocumentLoadError, match="document 'manual-1' has no text layer"):
+        load_pdf(content, document_id="manual-1", title="Service manual")
