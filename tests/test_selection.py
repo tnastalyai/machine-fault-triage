@@ -164,6 +164,17 @@ def test_hybrid_selection_reports_the_tokens_of_the_pages_and_the_report() -> No
     assert selection.embedding_tokens == 10 * (written + 1)
 
 
+def test_hybrid_ranking_returns_the_kept_pages_and_their_embedding_tokens() -> None:
+    embedder = FakeEmbedder({"dark": [1.0, 0.0], "mains": [0.9, 0.1]}, tokens_per_text=10)
+    selector = HybridPageSelector(embedder, 1)
+    written = sum(bool(page.text.strip()) for doc in (MANUAL, BULLETIN) for page in doc.pages)
+
+    ranking = selector.ranking(report("The screen stays dark."), [MANUAL, BULLETIN])
+
+    assert len(ranking.pages) == 1
+    assert ranking.embedding_tokens == 10 * (written + 1)
+
+
 @pytest.mark.parametrize(("limit", "neighbours"), [(0, 0), (1, -1)])
 def test_hybrid_selection_rejects_the_same_bad_limits(limit: int, neighbours: int) -> None:
     with pytest.raises(InvalidRequestError):
