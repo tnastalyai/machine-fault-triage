@@ -230,10 +230,36 @@ class CandidateRanker(Protocol):
 
 
 class Reranking(NamedTuple):
-    """One relevance score per passage, higher is better, with the tokens spent when known."""
+    """One relevance score per passage, higher is better, with the tokens spent when known.
+
+    ``cut`` says, per passage, whether the reranker read only its beginning;
+    it is empty when the reranker does not say.
+    """
 
     scores: Sequence[float]
     usage: Usage | None = None
+    cut: Sequence[bool] = ()
+
+
+class CandidateScore(NamedTuple):
+    """One candidate page a reranker read: its rank in the first selection (from 1), its score."""
+
+    document_id: str
+    page: int
+    first_rank: int
+    score: float
+    cut: bool = False
+
+
+@runtime_checkable
+class CandidateScorer(Protocol):
+    """A page selector that can say how a reranker scored each of its candidate pages."""
+
+    def candidate_scores(
+        self, report: FaultReport, documents: Sequence[Document]
+    ) -> Sequence[CandidateScore]:
+        """Return every candidate in the order of the first selection, with its score."""
+        ...
 
 
 class Reranker(Protocol):

@@ -20,6 +20,8 @@ from machine_fault_triage.models import (
 from machine_fault_triage.pipeline import run_triage
 from machine_fault_triage.ports import (
     CandidateRanker,
+    CandidateScore,
+    CandidateScorer,
     DocumentProvider,
     Embedder,
     Generation,
@@ -46,6 +48,8 @@ from machine_fault_triage.selection import HybridPageSelector, KeywordPageSelect
 __all__ = [
     "CachedEmbedder",
     "CandidateRanker",
+    "CandidateScore",
+    "CandidateScorer",
     "Cause",
     "Citation",
     "Confidence",

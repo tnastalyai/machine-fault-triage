@@ -11,6 +11,7 @@ from machine_fault_triage.inputs import Document, FaultReport
 from machine_fault_triage.models import Usage
 from machine_fault_triage.ports import (
     CandidateRanker,
+    CandidateScore,
     GenerationRequest,
     Reranker,
     Reranking,
@@ -66,7 +67,8 @@ class ModelReranker:
     The report and every passage go to the model as untrusted blocks. A
     passage the model leaves out scores zero. A refused, cut-off or invalid
     answer scores every passage zero, which keeps the order of the first
-    selection; its tokens are still reported.
+    selection; its tokens are still reported. A passage longer than
+    ``passage_limit`` is read from its beginning only, and the result says so.
     """
 
     def __init__(self, model: StructuredModel, *, passage_limit: int = 2000) -> None:
@@ -99,7 +101,8 @@ class ModelReranker:
             for given in generation.output.scores:
                 if 1 <= given.candidate <= len(passages):
                     scores[given.candidate - 1] = float(given.relevance)
-        return Reranking(scores, generation.usage)
+        cut = [len(text) > self._passage_limit for text in passages]
+        return Reranking(scores, generation.usage, cut)
 
 
 class RerankingPageSelector:
@@ -138,7 +141,9 @@ class RerankingPageSelector:
         self._limit = limit
         self._neighbours = neighbours
         self._reranker_name = reranker_name
-        self._last: tuple[FaultReport, Sequence[Document], _Outcome] | None = None
+        self._last: (
+            tuple[FaultReport, Sequence[Document], _Outcome, tuple[CandidateScore, ...]] | None
+        ) = None
 
     @property
     def description(self) -> str:
@@ -158,6 +163,16 @@ class RerankingPageSelector:
         """
         return self._ranked(report, documents)[0]
 
+    def candidate_scores(
+        self, report: FaultReport, documents: Sequence[Document]
+    ) -> tuple[CandidateScore, ...]:
+        """Return every candidate in the order of the first selection, with its reranker score.
+
+        Shares the cache of ``rank``: asked after ``rank`` or ``select`` with the
+        same report and documents objects, it makes no call.
+        """
+        return self._scored(report, documents)[1]
+
     def select(self, report: FaultReport, documents: Sequence[Document]) -> Selection:
         """Return the documents with only their best-scored pages, in page order.
 
@@ -171,11 +186,14 @@ class RerankingPageSelector:
         ranked, embedding_tokens, usage = self._ranked(report, documents)
         return Selection(only_pages(documents, ranked), embedding_tokens, usage)
 
-    def _ranked(
+    def _ranked(self, report: FaultReport, documents: Sequence[Document]) -> _Outcome:
+        return self._scored(report, documents)[0]
+
+    def _scored(
         self, report: FaultReport, documents: Sequence[Document]
-    ) -> tuple[list[_Key], int, Usage | None]:
+    ) -> tuple[_Outcome, tuple[CandidateScore, ...]]:
         if self._last is not None and self._last[0] is report and self._last[1] is documents:
-            return self._last[2]
+            return self._last[2], self._last[3]
         first = self._first.ranking(report, documents)
         candidates = list(first.pages)
         texts = {
@@ -192,5 +210,10 @@ class RerankingPageSelector:
             documents, [candidates[index] for index in order], self._limit, self._neighbours
         )
         outcome = (ranked, first.embedding_tokens, reranking.usage)
-        self._last = (report, documents, outcome)
-        return outcome
+        cut = list(reranking.cut) or [False] * len(candidates)
+        scored = tuple(
+            CandidateScore(key[0], key[1], rank, reranking.scores[rank - 1], cut[rank - 1])
+            for rank, key in enumerate(candidates, start=1)
+        )
+        self._last = (report, documents, outcome, scored)
+        return outcome, scored

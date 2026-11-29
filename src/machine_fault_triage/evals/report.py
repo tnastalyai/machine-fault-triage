@@ -37,8 +37,26 @@ class Judgement(_Record):
     reason: str = ""
 
 
+class CandidateRecord(_Record):
+    """How a reranker scored one candidate page, kept to tell why a page was or was not chosen.
+
+    ``first_rank`` is the place of the page in the first selection, from 1;
+    ``cut`` says that the reranker read only the beginning of the page.
+    """
+
+    document_id: str = Field(min_length=1)
+    page: int = Field(ge=1)
+    first_rank: int = Field(ge=1)
+    score: float
+    cut: bool = False
+
+
 class RepeatOutcome(_Record):
-    """The result of one run of one case, with its scores."""
+    """The result of one run of one case, with its scores.
+
+    ``candidates`` lists the candidate pages a reranker read, in the order of
+    the first selection; it is empty when no reranker chose the pages.
+    """
 
     result: TriageResult
     scores: dict[Metric, float]
@@ -46,6 +64,7 @@ class RepeatOutcome(_Record):
     usage: Usage | None = None
     judgements: tuple[Judgement, ...] = ()
     judge_usage: Usage | None = None
+    candidates: tuple[CandidateRecord, ...] = ()
 
 
 class CaseOutcome(_Record):
@@ -249,6 +268,9 @@ def _resources(report: RunReport) -> str:
             f"{reranked.input_tokens} input and {reranked.output_tokens} output tokens"
             " for reranking pages, not in the cost"
         )
+    cut = sum(candidate.cut for run in runs for candidate in run.candidates)
+    if cut:
+        parts.append(f"{cut} candidate pages read only in part by the reranker")
     if report.judge is not None:
         parts.append(_judging(report))
     cost = report.cost()

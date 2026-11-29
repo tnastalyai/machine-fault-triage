@@ -10,7 +10,13 @@ from pydantic import BaseModel
 from machine_fault_triage.drafts import DraftTriage
 from machine_fault_triage.errors import InvalidRequestError
 from machine_fault_triage.evals.cases import Dataset, EvalCase
-from machine_fault_triage.evals.report import CaseOutcome, Pricing, RepeatOutcome, RunReport
+from machine_fault_triage.evals.report import (
+    CandidateRecord,
+    CaseOutcome,
+    Pricing,
+    RepeatOutcome,
+    RunReport,
+)
 from machine_fault_triage.evals.scoring import score
 from machine_fault_triage.inputs import (
     Document,
@@ -26,6 +32,7 @@ from machine_fault_triage.pipeline import (
     run_triage,
 )
 from machine_fault_triage.ports import (
+    CandidateScorer,
     Generation,
     GenerationRequest,
     PageRanker,
@@ -187,6 +194,7 @@ def _run_case(
         scores=score(case, recorder.draft, result, sent, ranked),
         seconds=time.perf_counter() - started,
         usage=result.usage,
+        candidates=() if watched is None else watched.candidates,
     )
 
 
@@ -195,12 +203,24 @@ class _Watched:
         self._pages = pages
         self.sent: Sequence[Document] = ()
         self.ranked: Sequence[tuple[str, int]] | None = None
+        self.candidates: tuple[CandidateRecord, ...] = ()
 
     def select(self, report: FaultReport, documents: Sequence[Document]) -> Selection:
         selection = self._pages.select(report, documents)
         self.sent = selection.documents
         if isinstance(self._pages, PageRanker):
             self.ranked = self._pages.rank(report, documents)
+        if isinstance(self._pages, CandidateScorer):
+            self.candidates = tuple(
+                CandidateRecord(
+                    document_id=scored.document_id,
+                    page=scored.page,
+                    first_rank=scored.first_rank,
+                    score=scored.score,
+                    cut=scored.cut,
+                )
+                for scored in self._pages.candidate_scores(report, documents)
+            )
         return selection
 
 

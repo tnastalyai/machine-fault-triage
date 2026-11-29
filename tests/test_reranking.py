@@ -196,3 +196,27 @@ def test_model_reranker_rejects_a_passage_limit_below_one() -> None:
 
 def test_reranking_instructions_have_a_pinned_fingerprint() -> None:
     assert reranking_digest() == "d77f44bd70c2"
+
+
+def test_candidate_scores_list_every_candidate_in_first_order_without_another_call() -> None:
+    first = CountingRanker([("manual-1", 1), ("manual-1", 3)])
+    reranker = FakeReranker({"A.11": 3})
+    selector = RerankingPageSelector(first, reranker, 1)
+
+    docs = [MANUAL]
+    selector.select(REPORT, docs)
+    scored = selector.candidate_scores(REPORT, docs)
+
+    assert [(c.page, c.first_rank, c.score, c.cut) for c in scored] == [
+        (1, 1, 0.0, False),
+        (3, 2, 3.0, False),
+    ]
+    assert len(reranker.calls) == 1
+
+
+def test_model_reranker_says_which_passages_it_read_only_in_part() -> None:
+    model = FakeModel([_Scores(scores=[_Score(candidate=1, relevance=2)])])
+
+    reranking = ModelReranker(model, passage_limit=5).rerank("query", ["short", "much longer"])
+
+    assert list(reranking.cut) == [False, True]

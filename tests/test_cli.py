@@ -131,6 +131,9 @@ def test_reranker_option_reorders_candidates_and_reports_its_tokens(
     assert "300 input and 20 output tokens for reranking pages, not in the cost" in (
         capsys.readouterr().out
     )
+    candidates = report.cases[0].repeats[0].candidates
+    assert candidates
+    assert [candidate.first_rank for candidate in candidates] == list(range(1, len(candidates) + 1))
 
 
 def test_hybrid_selection_works_without_a_cache(tmp_path: Path) -> None:

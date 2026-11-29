@@ -16,7 +16,7 @@ from machine_fault_triage import (
     Usage,
 )
 from machine_fault_triage.evals import Metric, Pricing, RunReport, run_eval, summarize
-from machine_fault_triage.evals.report import render_summary
+from machine_fault_triage.evals.report import CandidateRecord, render_summary
 from machine_fault_triage.prompts import instructions, prompt_digest
 from machine_fault_triage.testing import FakeEmbedder, FakeModel, FakePhotoReader
 from tests.evals.factories import (
@@ -349,3 +349,24 @@ def test_code_seen_only_on_a_photo_decides_which_pages_are_sent_and_ranked() -> 
     (run,) = report.runs()
     assert run.scores[Metric.EXPECTED_PAGE_SENT] == 1
     assert run.scores[Metric.RECIPROCAL_RANK] == 1
+
+
+def test_summary_counts_candidate_pages_the_reranker_read_only_in_part() -> None:
+    report = run_eval(dataset([answerable_case()]), FakeModel([correct_draft()]), model_label="x")
+    (case,) = report.cases
+    (run,) = case.repeats
+    cut = CandidateRecord(document_id="manual", page=3, first_rank=1, score=2.0, cut=True)
+    whole = CandidateRecord(document_id="manual", page=4, first_rank=2, score=0.0)
+    with_candidates = report.model_copy(
+        update={
+            "cases": (
+                case.model_copy(
+                    update={"repeats": (run.model_copy(update={"candidates": (cut, whole)}),)}
+                ),
+            )
+        }
+    )
+
+    assert "1 candidate pages read only in part by the reranker" in render_summary(with_candidates)
+    assert "read only in part" not in render_summary(report)
+    assert RunReport.model_validate_json(with_candidates.model_dump_json()) == with_candidates
